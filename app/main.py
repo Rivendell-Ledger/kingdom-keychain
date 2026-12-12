@@ -12,7 +12,7 @@ from app.routers import auth, items, import_export
 
 app = FastAPI(
     title="Kingdom Keychain",
-    description="Zero-knowledge password manager for the Zumieo Kingdom",
+    description="Self-hosted password manager for private networks",
     version="0.1.0"
 )
 

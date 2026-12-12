@@ -6,7 +6,7 @@ Design notes (from Technical Specification v3):
 - Argon2id: 128 MiB memory, 4 iterations, 4 parallelism
 - AES-256-GCM with 12-byte nonce per encryption
 - Per-item random encryption keys wrapped with master-derived key
-- Zero-knowledge: Server never sees plaintext or master password
+- Not zero-knowledge: the server handles plaintext while a user is signed in (see the note on sharing below)
 """
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -172,7 +172,7 @@ def get_argon2_params() -> Dict[str, Any]:
 #
 # NOTE: This is NOT zero-knowledge — the server CAN technically
 # decrypt user data. This is an acceptable trade-off for a
-# family password manager on a private Tailscale-only network
+# small household password manager on a private network
 # (max 6 users). A future client-side sharing flow using
 # per-user Ed25519 keypairs could make it truly zero-knowledge.
 
