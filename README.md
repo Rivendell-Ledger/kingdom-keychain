@@ -10,4 +10,4 @@ A small self-hosted password manager (FastAPI + SQLite), built for a **private n
 Packaged as an umbrelOS app: <https://github.com/Rivendell-Ledger/keychain-umbrel-store>.
 Image: `ghcr.io/rivendell-ledger/kingdom-keychain` (linux/amd64, linux/arm64), built by the workflow in this repo.
 
-No warranty. Review the code before trusting it with real secrets.
+Licensed under the [MIT License](LICENSE). No warranty: review the code before trusting it with real secrets.
