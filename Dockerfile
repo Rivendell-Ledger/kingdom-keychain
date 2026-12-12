@@ -11,7 +11,7 @@ COPY app/ ./app/
 COPY frontend/ ./frontend/
 
 # Non-root user
-RUN useradd -m -u 1000 kingdom && chown -R kingdom:kingdom /app
+RUN useradd -m -u 1000 kingdom && mkdir -p /app/data && chown -R kingdom:kingdom /app
 USER kingdom
 
 EXPOSE 8085
