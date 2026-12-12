@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keychain</title>
+    <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzEwYjk4MSI+PHBhdGggZD0iTTEyIDJMMiAxMmwxMCAxMCAxMC0xMEwxMiAyeiIvPjwvc3ZnPg==" type="image/svg+xml">
+<link rel="alternate icon" href="/favicon.svg?v=4.1" type="image/svg+xml">
+    <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzEwYjk4MSI+PHBhdGggZD0iTTE1Ljc1IDcuNWEzIDMgMCAxIDEgMyAzdjEuNWEzIDMgMCAwIDEtMyAzaC0xLjV2My43NWEuNzUuNzUgMCAwIDEtMS41IDB2LTMuNzVIOS43NWEzIDMgMCAwIDEtMy0zdi0xLjVhMyAzIDAgMCAxIDMtM2g2em0tMyAzYTEuNSAxLjUgMCAxIDAgMC0zIDEuNSAxLjUgMCAwIDAgMCAzeiIvPjwvc3ZnPg==" type="image/svg+xml">
+
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsSHA/3.3.1/sha.js"></script>
+    <style>
+        body { background-color: #0f172a; }
+        .kingdom-card { background-color: #1e2937; }
+        .item-row:hover { background-color: #1e293b; box-shadow: inset 0 0 0 1px rgba(52,211,153,0.5), 0 0 12px rgba(52,211,153,0.2); border-radius: 8px; cursor: pointer; }
+        .modal { animation: fadeIn 0.15s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        .secret { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+        .totp-code { font-size: 3rem; font-weight: 700; letter-spacing: 0.5rem; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+        .header-button { font-size: 0.75rem; padding: 4px 10px; }
+        .dropdown-menu { position: absolute; right: 0; top: 100%; min-width: 140px; z-index: 50; }
+        .toast-notification { position: fixed; top: 20px; right: 20px; z-index: 100; min-width: 300px; max-width: 450px; }
+        .show-password-btn { cursor: pointer; user-select: none; }
+        .checkbox-item { accent-color: #10b981; width: 16px; height: 16px; cursor: pointer; }
+        .batch-bar { transition: all 0.2s ease; }
+        .tab-btn { padding: 8px 16px; font-size: 0.875rem; border-radius: 8px; cursor: pointer; transition: all 0.15s; }
+        .tab-btn.active { background-color: #065f46; color: #6ee7b7; }
+        .tab-btn:not(.active) { background-color: #1e293b; color: #94a3b8; }
+        .tab-btn:not(.active):hover { background-color: #334155; }
+        /* Hide browser-native password reveal icon (Edge/Chrome) */
+        input[type="password"]::-ms-reveal,
+        input[type="password"]::-ms-clear { display: none; }
+        /* Note: no -webkit-textfield-decoration-container: none here — breaks iOS Safari input entirely */
+        .password-eye-btn { color: #64748b; }
+        .password-eye-btn.exposed { color: #34d399; }
+    </style>
+</head>
+<body class="text-gray-200">
+    <!-- Toast Notification -->
+    <div id="toast" class="toast-notification hidden kingdom-card border border-slate-700 rounded-xl p-4 shadow-2xl modal">
+        <div class="flex items-start gap-3">
+            <i id="toast-icon" class="fa-solid fa-circle-info text-emerald-400 mt-0.5"></i>
+            <div class="flex-1"><p id="toast-message" class="text-sm"></p></div>
+            <button onclick="hideToast()" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-red-900/50 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="text-center mb-4">
+                <i class="fa-solid fa-triangle-exclamation text-red-400 text-4xl mb-3"></i>
+                <h3 class="text-xl font-semibold" id="delete-modal-title">Delete Item?</h3>
+                <p class="text-sm text-slate-400 mt-2" id="delete-modal-desc">This item will be permanently removed.</p>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideDeleteModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600">Cancel</button>
+                <button id="delete-confirm-btn" onclick="confirmDelete()" class="flex-1 py-2.5 rounded-xl bg-red-700 hover:bg-red-600 font-medium flex items-center justify-center gap-2"><i class="fa-solid fa-trash-can"></i><span>Delete</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Revoke Confirmation Modal -->
+    <div id="revoke-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-red-900/50 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="text-center mb-4">
+                <i class="fa-solid fa-user-minus text-red-400 text-4xl mb-3"></i>
+                <h3 class="text-xl font-semibold">Revoke Access?</h3>
+                <p class="text-sm text-slate-400 mt-2" id="revoke-modal-desc">This will remove their access to this item.</p>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideRevokeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600">Cancel</button>
+                <button id="revoke-confirm-btn" onclick="confirmRevoke()" class="flex-1 py-2.5 rounded-xl bg-red-700 hover:bg-red-600 font-medium flex items-center justify-center gap-2"><i class="fa-solid fa-xmark"></i><span>Revoke</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Account Modal -->
+    <div id="delete-account-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-red-900/50 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="text-center mb-4">
+                <i class="fa-solid fa-triangle-exclamation text-red-400 text-5xl mb-4"></i>
+                <h3 class="text-2xl font-semibold text-red-300">Delete Account?</h3>
+                <p class="text-sm text-slate-400 mt-3 leading-relaxed">This will <span class="text-red-400 font-medium">permanently delete</span> your account and all associated data, including passwords, notes, TOTP secrets, and shared items. <strong class="text-slate-300">This action cannot be undone.</strong></p>
+            </div>
+            <div class="bg-red-900/20 border border-red-800/40 rounded-xl px-4 py-3 mb-4">
+                <p class="text-xs text-red-300 flex items-start gap-2"><i class="fa-solid fa-shield-halved mt-0.5"></i><span>Any items you've shared with others will also be lost for them. Make sure you have exported your vault before proceeding.</span></p>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="hideDeleteAccountModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 transition-colors">Cancel</button>
+                <button id="delete-account-confirm-btn" onclick="confirmDeleteAccount()" class="flex-1 py-2.5 rounded-xl bg-red-700 hover:bg-red-600 font-medium flex items-center justify-center gap-2 transition-colors"><i class="fa-solid fa-trash-can"></i><span>Delete Forever</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Account Deleted Success Modal -->
+    <div id="account-deleted-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-emerald-900/50 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="text-center">
+                <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-emerald-900/40 flex items-center justify-center"><i class="fa-solid fa-check text-emerald-400 text-3xl"></i></div>
+                <h3 class="text-2xl font-semibold text-emerald-300">Account Deleted</h3>
+                <p class="text-sm text-slate-400 mt-3 leading-relaxed">Your account and all associated data have been permanently removed. You will be redirected to the login screen.</p>
+            </div>
+            <div class="mt-6">
+                <button onclick="finalizeDelete()" class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 font-medium transition-colors">Return to Login</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Change Password Modal -->
+    <div id="change-password-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Change Password</h3>
+                <button onclick="hideChangePasswordModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm text-slate-400">Current Password</label>
+                    <div class="relative mt-1"><input id="cp-current" type="password" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 pr-12 focus:outline-none focus:border-emerald-400"><button type="button" onclick="togglePasswordVis('cp-current',this)" class="password-eye-btn absolute right-3 top-1/2 -translate-y-1/2 hover:text-emerald-400 transition-colors"><i class="fa-solid fa-eye-slash"></i></button></div>
+                </div>
+                <div>
+                    <label class="text-sm text-slate-400">New Password</label>
+                    <div class="relative mt-1"><input id="cp-new" type="password" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 pr-12 focus:outline-none focus:border-emerald-400"><button type="button" onclick="togglePasswordVis('cp-new',this)" class="password-eye-btn absolute right-3 top-1/2 -translate-y-1/2 hover:text-emerald-400 transition-colors"><i class="fa-solid fa-eye-slash"></i></button></div>
+                </div>
+                <div>
+                    <label class="text-sm text-slate-400">Confirm New Password</label>
+                    <div class="relative mt-1"><input id="cp-confirm" type="password" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 pr-12 focus:outline-none focus:border-emerald-400"><button type="button" onclick="togglePasswordVis('cp-confirm',this)" class="password-eye-btn absolute right-3 top-1/2 -translate-y-1/2 hover:text-emerald-400 transition-colors"><i class="fa-solid fa-eye-slash"></i></button></div>
+                </div>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideChangePasswordModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 transition-colors">Cancel</button>
+                <button onclick="confirmChangePassword()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 font-medium transition-colors"><i class="fa-solid fa-check"></i><span> Change Password</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Change Hint Modal -->
+    <div id="change-hint-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Change Password Hint</h3>
+                <button onclick="hideChangeHintModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm text-slate-400">Current Password</label>
+                    <div class="relative mt-1"><input id="ch-password" type="password" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 pr-12 focus:outline-none focus:border-emerald-400"><button type="button" onclick="togglePasswordVis('ch-password',this)" class="password-eye-btn absolute right-3 top-1/2 -translate-y-1/2 hover:text-emerald-400 transition-colors"><i class="fa-solid fa-eye-slash"></i></button></div>
+                </div>
+                <div>
+                    <label class="text-sm text-slate-400">New Hint</label>
+                    <input id="ch-hint" type="text" placeholder="A reminder for your master password" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:border-emerald-400">
+                </div>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideChangeHintModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 transition-colors">Cancel</button>
+                <button onclick="confirmChangeHint()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 font-medium transition-colors"><i class="fa-solid fa-check"></i><span> Save Hint</span></button>
+            </div>
+        </div>
+    </div>
+    <div id="share-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Share Item</h3>
+                <button onclick="hideShareModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm text-slate-400">Share with</label>
+                    <select id="share-recipient" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 focus:outline-none focus:border-emerald-400"></select>
+                </div>
+                <div>
+                    <label class="text-sm text-slate-400">Permissions</label>
+                    <select id="share-permissions" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 focus:outline-none focus:border-emerald-400">
+                        <option value="view">View only</option>
+                        <option value="edit">View & Edit</option>
+                    </select>
+                </div>
+                <div id="shared-with-list" class="text-sm text-slate-400"></div>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideShareModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700">Cancel</button>
+                <button onclick="confirmShare()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 font-medium">Share</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="min-h-screen">
+        <!-- Top Bar -->
+        <div class="bg-slate-900 border-b border-slate-700 px-6 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-6">
+                <div class="flex items-center gap-3">
+                    <i class="fa-solid fa-key text-emerald-400 text-2xl"></i>
+                    <div>
+                        <span class="text-xl font-semibold">Keychain</span>
+                        <span class="ml-2 text-xs px-2 py-0.5 rounded bg-emerald-900 text-emerald-400">v4.3</span>
+                    </div>
+                </div>
+                <div class="flex flex-col gap-1" id="header-actions" style="display: none;">
+                    <button onclick="showImportModal()" class="header-button rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center gap-2 text-emerald-300"><i class="fa-solid fa-file-import"></i><span>Import</span></button>
+                    <button onclick="showExportModal()" class="header-button rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center gap-2 text-emerald-300"><i class="fa-solid fa-download"></i><span>Export</span></button>
+                </div>
+            </div>
+            <div id="user-info" class="hidden relative">
+                <button onclick="toggleDropdown()" id="username-display" class="font-medium text-sm px-3 py-1.5 rounded-lg hover:bg-slate-800 flex items-center gap-2">
+                    <i class="fa-solid fa-circle-user text-emerald-400"></i>
+                    <span id="username-text"></span>
+                    <i class="fa-solid fa-chevron-down text-xs text-slate-400"></i>
+                </button>
+                <div id="logout-dropdown" class="hidden dropdown-menu mt-1 rounded-lg bg-slate-800 border border-slate-600 overflow-hidden shadow-xl">
+                    <div class="px-4 py-2 text-xs text-slate-400 border-b border-slate-700"><span id="dropdown-username"></span></div>
+                    <button onclick="showChangePasswordModal()" class="w-full text-left px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2 border-b border-slate-700"><i class="fa-solid fa-lock"></i><span>Change Password</span></button>
+                    <button onclick="showChangeHintModal()" class="w-full text-left px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2 border-b border-slate-700"><i class="fa-solid fa-pencil"></i><span>Change Hint</span></button>
+                    <button onclick="showDeleteAccountModal()" class="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-slate-700 flex items-center gap-2 border-b border-slate-700"><i class="fa-solid fa-trash-can"></i><span>Delete Account</span></button>
+                    <button onclick="logout()" class="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-slate-700 flex items-center gap-2"><i class="fa-solid fa-sign-out-alt"></i><span>Logout</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Login Screen -->
+        <div id="login-screen" class="max-w-md mx-auto mt-16 px-6">
+            <div class="kingdom-card border border-slate-700 rounded-2xl p-8">
+                <div class="text-center mb-8">
+                    <i class="fa-solid fa-key text-emerald-400 text-5xl mb-4"></i>
+                    <h1 class="text-3xl font-semibold">Keychain</h1>
+                    <p class="text-slate-400 mt-1">A zero-knowledge password manager</p>
+                </div>
+                <div id="login-form">
+                    <div class="space-y-4">
+                        <div><label class="text-sm text-slate-400">Username</label><input id="login-username" type="text" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" onkeydown="if(event.key==='Enter')login()" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:border-emerald-400"></div>
+                        <div><label class="text-sm text-slate-400">Master Password</label><div class="relative mt-1"><input id="login-password" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')login()" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 pr-12 focus:outline-none focus:border-emerald-400"><button type="button" onclick="togglePasswordVis('login-password',this)" class="password-eye-btn absolute right-3 top-1/2 -translate-y-1/2 hover:text-emerald-400 transition-colors"><i class="fa-solid fa-eye-slash"></i></button></div></div>
+                        <div class="text-right -mt-2"><button onclick="showLoginHint()" class="text-xs text-emerald-400 hover:text-emerald-300">Show Hint</button></div>
+                        <button onclick="login()" class="w-full mt-2 bg-emerald-600 hover:bg-emerald-700 transition-colors py-3 rounded-xl font-medium">Unlock Vault</button>
+                    </div>
+                </div>
+                <div id="register-form" class="hidden">
+                    <div class="space-y-4">
+                        <div><label class="text-sm text-slate-400">Username</label><input id="reg-username" type="text" autocomplete="off" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:border-emerald-400"></div>
+                        <div><label class="text-sm text-slate-400">Master Password</label><input id="reg-password" type="password" autocomplete="new-password" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:border-emerald-400"></div>
+                        <div><label class="text-sm text-slate-400">Password Hint (optional)</label><input id="reg-hint" type="text" placeholder="A reminder of your master password" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:border-emerald-400"></div>
+                        <button onclick="register()" class="w-full mt-2 bg-emerald-600 hover:bg-emerald-700 transition-colors py-3 rounded-xl font-medium">Create Vault</button>
+                    </div>
+                </div>
+                <div class="text-center mt-6"><button id="login-toggle-btn" onclick="showRegisterForm()" class="text-sm text-emerald-400 hover:text-emerald-300">First time? Create new vault</button></div>
+            </div>
+        </div>
+
+        <!-- Main App -->
+        <div id="app-screen" class="hidden max-w-6xl mx-auto px-6 py-8">
+            <!-- Tabs -->
+            <div class="flex items-center gap-2 mb-4 flex-wrap">
+                <button class="tab-btn active" id="tab-my-keychain" onclick="switchTab('my')"><i class="fa-solid fa-key mr-1.5"></i>My Keychain</button>
+                <button class="tab-btn" id="tab-shared" onclick="switchTab('shared')"><i class="fa-solid fa-share-nodes mr-1.5"></i>Shared with Me</button>
+                <button class="tab-btn" id="tab-shared-by-me" onclick="switchTab('shared-by-me')"><i class="fa-solid fa-user-group mr-1.5"></i>Shared by Me</button>
+                <div class="flex-1"></div>
+                <button id="new-item-btn" onclick="showCreateModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 flex items-center gap-2 text-sm font-medium"><i class="fa-solid fa-plus"></i><span>New Item</span></button>
+            </div>
+
+            <!-- Batch action bar (hidden until items selected) -->
+            <div id="batch-bar" class="hidden batch-bar mb-3 flex items-center gap-3 px-4 py-2 rounded-lg bg-red-900/20 border border-red-800/40">
+                <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                    <input type="checkbox" id="select-all" onchange="toggleSelectAll()" class="checkbox-item">
+                    <span>Select All</span>
+                </label>
+                <span id="selected-count" class="text-xs text-slate-400">0 selected</span>
+                <button onclick="showBatchDelete()" class="ml-auto px-3 py-1.5 text-sm rounded-lg bg-red-800 hover:bg-red-700 flex items-center gap-2 text-red-200"><i class="fa-solid fa-trash-can"></i><span>Delete Selected</span></button>
+            </div>
+
+            <div class="mb-4"><input id="search-input" type="text" placeholder="Search items..." class="w-full max-w-md bg-slate-800 border border-slate-600 rounded-xl px-4 py-2.5 focus:outline-none focus:border-emerald-400" onkeyup="filterItems()"></div>
+            <div id="items-list" class="kingdom-card border border-slate-700 rounded-2xl overflow-hidden"></div>
+            <div id="items-count" class="text-xs text-slate-500 mt-2"></div>
+        </div>
+    </div>
+
+    <!-- Import Modal (JSON + CSV) -->
+    <div id="import-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Import</h3>
+                <button onclick="hideImportModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm text-slate-400">Format</label>
+                    <div class="grid grid-cols-2 gap-3 mt-2">
+                        <button onclick="importFile('json')" class="py-3 rounded-xl bg-slate-800 hover:bg-emerald-900 border border-slate-600 hover:border-emerald-600 flex items-center justify-center gap-2 transition-all"><i class="fa-solid fa-code"></i><span>JSON</span></button>
+                        <button onclick="importFile('csv')" class="py-3 rounded-xl bg-slate-800 hover:bg-emerald-900 border border-slate-600 hover:border-emerald-600 flex items-center justify-center gap-2 transition-all"><i class="fa-solid fa-table"></i><span>CSV</span></button>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-6">
+                <button onclick="hideImportModal()" class="w-full py-2.5 rounded-xl bg-slate-700">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Export Modal -->
+    <div id="export-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-md rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Export</h3>
+                <button onclick="hideExportModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm text-slate-400">Format</label>
+                    <div class="grid grid-cols-2 gap-3 mt-2">
+                        <button onclick="exportVault()" class="py-3 rounded-xl bg-slate-800 hover:bg-emerald-900 border border-slate-600 hover:border-emerald-600 flex items-center justify-center gap-2 transition-all"><i class="fa-solid fa-code"></i><span>JSON</span></button>
+                        <button onclick="exportCSV()" class="py-3 rounded-xl bg-slate-800 hover:bg-emerald-900 border border-slate-600 hover:border-emerald-600 flex items-center justify-center gap-2 transition-all"><i class="fa-solid fa-table"></i><span>CSV</span></button>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-6">
+                <button onclick="hideExportModal()" class="w-full py-2.5 rounded-xl bg-slate-700">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Item Modal -->
+    <div id="create-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-lg rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-xl font-semibold">New Item</h3>
+                <button onclick="hideCreateModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="text-xs text-slate-400">Type</label><select id="item-type" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" onchange="updateCreateFields()"><option value="login">Login</option><option value="secure_note">Secure Note</option><option value="card">Credit Card</option><option value="ssh_key">SSH Key</option><option value="totp">TOTP (2FA)</option></select></div>
+                    <div><label class="text-xs text-slate-400">Name</label><input id="item-name" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div>
+                </div>
+                <div id="create-dynamic-fields"></div>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideCreateModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700">Cancel</button>
+                <button onclick="createItem()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 font-medium">Save Item</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Item Modal -->
+    <div id="edit-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-lg rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-xl font-semibold">Edit Item</h3>
+                <button onclick="hideEditModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-xs text-slate-400">Name</label>
+                    <input id="edit-item-name" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2">
+                </div>
+                <div id="edit-dynamic-fields"></div>
+                <!-- Notes field (universal) -->
+                <div>
+                    <label class="text-xs text-slate-400">Notes / Description</label>
+                    <textarea id="edit-item-notes" rows="3" placeholder="Add any notes or description..." class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></textarea>
+                </div>
+            </div>
+            <div class="mt-6 flex gap-3">
+                <button onclick="hideEditModal()" class="flex-1 py-2.5 rounded-xl bg-slate-700">Cancel</button>
+                <button onclick="saveEditedItem()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 font-medium">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- View / Decrypted Item Modal -->
+    <div id="view-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+        <div class="kingdom-card border border-slate-700 w-full max-w-xl rounded-2xl p-6 modal">
+            <div class="flex justify-between items-center mb-4">
+                <div><h3 id="view-item-name" class="text-2xl font-semibold"></h3><div id="view-item-type" class="-mt-1 text-emerald-400 text-sm"></div></div>
+                <button onclick="hideViewModal()" class="text-2xl leading-none">&times;</button>
+            </div>
+            <div id="shared-by-badge" class="hidden mb-3 text-xs text-slate-400 kingdom-card px-3 py-2 rounded-lg border border-slate-600"><i class="fa-solid fa-share-nodes mr-1 text-emerald-400"></i>Shared by <span id="shared-by-name"></span> &middot; <span id="shared-permission-label"></span></div>
+            <div id="decrypted-content" class="space-y-3 text-sm"></div>
+            <!-- Shared with section (owner only) -->
+            <div id="shared-users-section" class="hidden mt-4 pt-4 border-t border-slate-700">
+                <div class="text-xs text-slate-400 mb-2 flex items-center gap-2"><i class="fa-solid fa-share-nodes text-emerald-400"></i>Shared with</div>
+                <div id="shared-users-list" class="space-y-1.5"></div>
+            </div>
+            <div id="view-modal-actions" class="mt-6 pt-4 border-t border-slate-700 flex items-center justify-between">
+                <div>
+                    <button id="share-item-btn" onclick="showShareModal()" class="px-4 py-2 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-emerald-300 flex items-center gap-2 text-sm"><i class="fa-solid fa-share-nodes"></i><span>Share</span></button>
+                </div>
+                <button onclick="hideViewModal()" class="px-5 py-2 rounded-xl bg-slate-700">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentToken = null, currentUser = null, currentMasterPw = null, allItems = [], sharedItems = [], sharedByMeItems = [], totpInterval = null;
+        let activeTab = 'my', currentViewItemId = null, currentViewIsShared = false;
+        let pendingDeleteIds = [], pendingDeleteMode = 'single';
+        let pendingRevoke = null; // {itemId, userId, userName}
+
+        // ---- Themed Toast Notification ----
+        function showToast(msg, isError) {
+            const t=document.getElementById('toast'), m=document.getElementById('toast-message'), i=document.getElementById('toast-icon');
+            m.innerText=msg;
+            if(isError){i.className='fa-solid fa-circle-exclamation text-red-400 mt-0.5'; t.style.borderColor='#991b1b';}
+            else{i.className='fa-solid fa-circle-check text-emerald-400 mt-0.5'; t.style.borderColor='#065f46';}
+            t.style.borderWidth='1px'; t.classList.remove('hidden');
+            setTimeout(hideToast,5000);
+        }
+        function hideToast(){document.getElementById('toast').classList.add('hidden');}
+
+        // ---- Delete Confirmation ----
+        function showDeleteModal(title, desc, ids, mode) {
+            document.getElementById('delete-modal-title').innerText = title;
+            document.getElementById('delete-modal-desc').innerText = desc;
+            pendingDeleteIds = ids;
+            pendingDeleteMode = mode;
+            document.getElementById('delete-modal').classList.remove('hidden');
+        }
+        function hideDeleteModal() {
+            document.getElementById('delete-modal').classList.add('hidden');
+            pendingDeleteIds = [];
+        }
+        async function confirmDelete() {
+            document.getElementById('delete-modal').classList.add('hidden');
+            if (!pendingDeleteIds.length) return;
+            try {
+                const r = await fetch('/items/delete-batch', {
+                    method: 'POST',
+                    headers: {'Content-Type':'application/json','Authorization':'Bearer '+currentToken},
+                    body: JSON.stringify({ids: pendingDeleteIds})
+                });
+                const j = await r.json();
+                if (r.ok) {
+                    showToast(j.message || 'Deleted', false);
+                    pendingDeleteIds = [];
+                    loadItems();
+                    loadSharedItems();
+                } else {
+                    showToast(j.detail || 'Delete failed', true);
+                }
+            } catch(e) {
+                showToast('Delete failed: '+e.message, true);
+            }
+        }
+
+        function deleteItem(id, name) {
+            showDeleteModal('Delete "'+name+'"?', 'This item will be permanently removed from your vault.', [id], 'single');
+        }
+
+        function showBatchDelete() {
+            const checked = document.querySelectorAll('.item-checkbox:checked');
+            const ids = Array.from(checked).map(cb => cb.value);
+            if (!ids.length) return showToast('No items selected', true);
+            showDeleteModal('Delete '+ids.length+' Items?', 'These '+ids.length+' items will be permanently removed from your vault.', ids, 'batch');
+        }
+
+        function toggleSelectAll() {
+            const checked = document.getElementById('select-all').checked;
+            document.querySelectorAll('.item-checkbox').forEach(cb => cb.checked = checked);
+            updateBatchBar();
+        }
+        function updateBatchBar() {
+            const checked = document.querySelectorAll('.item-checkbox:checked');
+            const bar = document.getElementById('batch-bar');
+            const count = document.getElementById('selected-count');
+            if (checked.length > 0) {
+                bar.classList.remove('hidden');
+                count.innerText = checked.length + ' selected';
+            } else {
+                bar.classList.add('hidden');
+                document.getElementById('select-all').checked = false;
+            }
+        }
+
+        // ---- TOTP ----
+        function base32tohex(base32) { const b="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits=""; for(let i=0;i<base32.length;i++){bits+=("00000"+b.indexOf(base32[i].toUpperCase()).toString(2)).slice(-5);} let hex=""; for(let i=0;i+4<=bits.length;i+=4){hex+=parseInt(bits.substr(i,4),2).toString(16);} return hex; }
+        function generateTOTP(secret) { try{ const key=base32tohex(secret), epoch=Math.round(Date.now()/1000), time=("0000000000000000"+Math.floor(epoch/30).toString(16)).slice(-16); const sha=new jsSHA("SHA-1","HEX"); sha.setHMACKey(key,"HEX"); sha.update(time); const hmac=sha.getHMAC("HEX"); const off=parseInt(hmac.slice(-1),16); const otp=((parseInt(hmac.substr(off*2,8),16)&0x7fffffff)+"").slice(-6); return otp;}catch(e){return"------";} }
+
+        // ---- Password visibility toggle ----
+        function togglePasswordVis(inputId, btn) {
+            const inp = document.getElementById(inputId);
+            const icon = btn.querySelector('i');
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                icon.className = 'fa-solid fa-eye';
+                btn.classList.add('exposed');
+            } else {
+                inp.type = 'password';
+                icon.className = 'fa-solid fa-eye-slash';
+                btn.classList.remove('exposed');
+            }
+        }
+
+        // ---- Export (JSON + CSV) ----
+        function showExportModal(){document.getElementById('export-modal').classList.remove('hidden');}
+        function hideExportModal(){document.getElementById('export-modal').classList.add('hidden');}
+        async function exportVault(){if(!currentToken)return showToast("Not logged in",true); hideExportModal(); const r=await fetch('/export/',{headers:{'Authorization':'Bearer '+currentToken}}); if(!r.ok)return showToast("Export failed",true); const b=await r.blob(); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download=`keychain_${new Date().toISOString().slice(0,10)}.json`; document.body.appendChild(a); a.click(); a.remove(); }
+        async function exportCSV(){if(!currentToken)return showToast("Not logged in",true); hideExportModal(); const r=await fetch('/export/csv',{headers:{'Authorization':'Bearer '+currentToken}}); if(!r.ok)return showToast("CSV export failed",true); const b=await r.blob(); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download=`keychain_${new Date().toISOString().slice(0,10)}.csv`; document.body.appendChild(a); a.click(); a.remove(); }
+
+        // ---- Import (JSON + CSV) ----
+        function showImportModal(){document.getElementById('import-modal').classList.remove('hidden');}
+        function hideImportModal(){document.getElementById('import-modal').classList.add('hidden');}
+        function importFile(fmt){
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = fmt === 'csv' ? '.csv' : '.json';
+            inp.style.display = 'none';
+            inp.onchange = async function(){
+                if(!inp.files.length) return;
+                const fd = new FormData();
+                fd.append('file', inp.files[0]);
+                const endpoint = fmt === 'csv' ? '/import/csv' : '/import/vaultwarden';
+                const r = await fetch(endpoint, {method:'POST', headers:{'Authorization':'Bearer '+currentToken}, body:fd});
+                const j = await r.json();
+                if(r.ok){
+                    let msg;
+                    if(fmt === 'csv'){
+                        msg = "Import complete! "+j.imported+" items imported"+(j.skipped?", "+j.skipped+" skipped":"")+(j.errors?", "+j.errors+" errors":"");
+                    } else {
+                        msg = "Import complete! Logins: "+j.logins_imported+" Notes: "+j.notes_imported+" Cards: "+j.cards_imported;
+                    }
+                    showToast(msg, false);
+                    hideImportModal();
+                    loadItems();
+                } else {
+                    showToast("Import failed: "+(j.detail||"Error"), true);
+                }
+                inp.remove();
+            };
+            document.body.appendChild(inp);
+            inp.click();
+        }
+
+        // ---- Registration ----
+        function showRegisterForm() {
+            document.getElementById('login-form').classList.add('hidden');
+            document.getElementById('register-form').classList.remove('hidden');
+            document.getElementById('login-toggle-btn').innerText = 'Already have a vault? Sign in';
+            document.getElementById('login-toggle-btn').onclick = showLoginForm;
+        }
+        function showLoginForm() {
+            document.getElementById('login-form').classList.remove('hidden');
+            document.getElementById('register-form').classList.add('hidden');
+            document.getElementById('login-toggle-btn').innerText = 'First time? Create new vault';
+            document.getElementById('login-toggle-btn').onclick = showRegisterForm;
+        }
+        async function register() {
+            const u = document.getElementById('reg-username').value.trim();
+            const p = document.getElementById('reg-password').value;
+            const h = document.getElementById('reg-hint').value.trim() || null;
+            if (!u || !p) return showToast('Username and master password are required', true);
+            const r = await fetch('/auth/register', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({username: u, master_password: p, master_password_hint: h})
+            });
+            const j = await r.json();
+            if (r.ok) {
+                showToast('Vault created! You can now sign in.', false);
+                document.getElementById('login-username').value = u;
+                showLoginForm();
+            } else {
+                showToast('Registration failed: ' + (j.detail || 'Error'), true);
+            }
+        }
+
+        // ---- Login ----
+        async function login(){
+            const u=document.getElementById('login-username').value.trim(), p=document.getElementById('login-password').value;
+            const r=await fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,master_password:p})});
+            if(!r.ok)return showToast('Login failed',true);
+            const d=await r.json();
+            currentToken=d.session_token; currentUser=d.username; currentMasterPw=p;
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('app-screen').classList.remove('hidden');
+            document.getElementById('user-info').classList.remove('hidden');
+            document.getElementById('header-actions').style.display='flex';
+            document.getElementById('username-text').innerText = d.username;
+            document.getElementById('dropdown-username').innerText = '@' + d.username;
+            switchTab('my');
+            loadItems();
+            loadSharedItems();
+            loadSharedByMeItems();
+            loadShareUsers();
+        }
+        async function showLoginHint(){const u=document.getElementById('login-username').value.trim(); if(!u)return showToast("Enter username first",true); const r=await fetch('/auth/hint',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u})}); const d=await r.json(); showToast(d.hint?"Password Hint: "+d.hint:"No hint set for this user",false); }
+
+        // ---- Dropdown ----
+        function toggleDropdown(){const dd=document.getElementById('logout-dropdown'); dd.classList.toggle('hidden');}
+        document.addEventListener('click',function(e){const dd=document.getElementById('logout-dropdown'), btn=document.getElementById('username-display'); if(dd&&btn&&!btn.contains(e.target)&&!dd.contains(e.target))dd.classList.add('hidden');});
+
+        // ---- Tab Switching ----
+        function switchTab(tab) {
+            activeTab = tab;
+            document.getElementById('tab-my-keychain').classList.toggle('active', tab === 'my');
+            document.getElementById('tab-shared').classList.toggle('active', tab === 'shared');
+            document.getElementById('tab-shared-by-me').classList.toggle('active', tab === 'shared-by-me');
+            document.getElementById('new-item-btn').classList.toggle('hidden', tab !== 'my');
+            document.getElementById('batch-bar').classList.add('hidden');
+            renderCurrentTab();
+        }
+
+        function renderCurrentTab() {
+            if (activeTab === 'my') {
+                renderItems(allItems);
+            } else if (activeTab === 'shared-by-me') {
+                renderSharedByMeItems(sharedByMeItems);
+            } else {
+                renderSharedItems(sharedItems);
+            }
+        }
+
+        // ---- Items CRUD ----
+        async function loadItems(){const r=await fetch('/items/',{headers:{'Authorization':'Bearer '+currentToken}}); allItems=await r.json(); if(activeTab==='my')renderItems(allItems);}
+
+        async function loadSharedItems(){const r=await fetch('/items/shared-with-me',{headers:{'Authorization':'Bearer '+currentToken}}); if(r.ok){sharedItems=await r.json(); if(activeTab==='shared')renderSharedItems(sharedItems);}}
+
+        async function loadSharedByMeItems(){const r=await fetch('/items/shared-by-me',{headers:{'Authorization':'Bearer '+currentToken}}); if(r.ok){sharedByMeItems=await r.json(); if(activeTab==='shared-by-me')renderSharedByMeItems(sharedByMeItems);}}
+
+        async function loadShareUsers() {
+            // Pre-load the user list for the share modal
+            const r = await fetch('/auth/users', {headers:{'Authorization':'Bearer '+currentToken}});
+            if (r.ok) window._shareUsers = await r.json();
+        }
+
+        function renderItems(items) {
+            const c=document.getElementById('items-list'); c.innerHTML='';
+            document.getElementById('batch-bar').classList.add('hidden');
+            if(!items.length){c.innerHTML='<div class="p-8 text-center text-slate-400">No items yet. Import or create one!</div>'; document.getElementById('items-count').innerText=''; return;}
+            items.forEach(i=>{
+                const d=document.createElement('div'); d.className='item-row px-4 py-4 flex items-center gap-3 border-b border-slate-700 last:border-none';
+                d.onclick=function(){viewItem(i.id);};
+                d.innerHTML=`<input type="checkbox" value="${i.id}" onclick="event.stopPropagation()" onchange="updateBatchBar()" class="item-checkbox checkbox-item flex-shrink-0">
+                    <i class="fa-solid fa-${getIcon(i.type)} text-xl w-6 text-emerald-400 flex-shrink-0"></i>
+                    <div class="flex-1 min-w-0"><div class="font-medium truncate">${i.name}</div><div class="text-xs text-slate-400">${i.type}</div></div>
+                    <button onclick="event.stopPropagation();viewItem('${i.id}')" class="px-3 py-1.5 text-sm rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-300 flex-shrink-0">View</button>
+                    <button onclick="event.stopPropagation();editItem('${i.id}')" class="px-2 py-1.5 text-sm rounded-lg bg-slate-800 hover:bg-emerald-800 text-emerald-300 flex-shrink-0" title="Edit item"><i class="fa-solid fa-pencil"></i></button>
+                    <button onclick="event.stopPropagation();deleteItem('${i.id}','${i.name.replace(/'/g,"\\'")}')" class="px-2 py-1.5 text-sm rounded-lg bg-slate-800 hover:bg-red-900/60 text-slate-400 hover:text-red-300 flex-shrink-0"><i class="fa-solid fa-trash-can"></i></button>`;
+                c.appendChild(d);
+            });
+            document.getElementById('items-count').innerText = items.length + ' item' + (items.length !== 1 ? 's' : '') + ' in My Keychain';
+        }
+
+        function renderSharedItems(items) {
+            const c=document.getElementById('items-list'); c.innerHTML='';
+            document.getElementById('batch-bar').classList.add('hidden');
+            if(!items.length){c.innerHTML='<div class="p-8 text-center text-slate-400">No items shared with you yet.</div>'; document.getElementById('items-count').innerText=''; return;}
+            items.forEach(i=>{
+                const d=document.createElement('div'); d.className='item-row px-4 py-4 flex items-center gap-3 border-b border-slate-700 last:border-none';
+                d.onclick=function(){viewItem(i.item_id); currentViewIsShared=true;};
+                d.innerHTML=`
+                    <i class="fa-solid fa-${getIcon(i.item_type)} text-xl w-6 text-emerald-400 flex-shrink-0"></i>
+                    <div class="flex-1 min-w-0"><div class="font-medium truncate">${i.item_name}</div><div class="text-xs text-slate-400 flex items-center gap-1"><i class="fa-solid fa-share-nodes text-xs"></i> Shared by ${i.owner_display_name} &middot; ${i.permissions}</div></div>
+                    <button onclick="event.stopPropagation();viewItem('${i.item_id}')" class="px-3 py-1.5 text-sm rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-300 flex-shrink-0">View</button>`;
+                c.appendChild(d);
+            });
+            document.getElementById('items-count').innerText = items.length + ' shared item' + (items.length !== 1 ? 's' : '');
+        }
+
+        function renderSharedByMeItems(items) {
+            const c=document.getElementById('items-list'); c.innerHTML='';
+            document.getElementById('batch-bar').classList.add('hidden');
+            if(!items.length){c.innerHTML='<div class="p-8 text-center text-slate-400">You haven\'t shared any items yet.</div>'; document.getElementById('items-count').innerText=''; return;}
+            items.forEach(i=>{
+                const names = (i.recipients || []).map(function(r){ return r.display_name || r.username; }).filter(Boolean);
+                const recipientLabel = names.length
+                    ? ('Shared with ' + names.join(', '))
+                    : 'Shared';
+                const countLabel = i.recipient_count
+                    ? (i.recipient_count + ' recipient' + (i.recipient_count !== 1 ? 's' : ''))
+                    : '';
+                const d=document.createElement('div'); d.className='item-row px-4 py-4 flex items-center gap-3 border-b border-slate-700 last:border-none';
+                d.onclick=function(){viewItem(i.item_id);};
+                d.innerHTML=`
+                    <i class="fa-solid fa-${getIcon(i.item_type)} text-xl w-6 text-emerald-400 flex-shrink-0"></i>
+                    <div class="flex-1 min-w-0"><div class="font-medium truncate">${i.item_name}</div><div class="text-xs text-slate-400 flex items-center gap-1 flex-wrap"><i class="fa-solid fa-user-group text-xs"></i> ${recipientLabel}${countLabel ? ' &middot; ' + countLabel : ''}</div></div>
+                    <button onclick="event.stopPropagation();viewItem('${i.item_id}')" class="px-3 py-1.5 text-sm rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-300 flex-shrink-0">View</button>
+                    <button onclick="event.stopPropagation();editItem('${i.item_id}')" class="px-2 py-1.5 text-sm rounded-lg bg-slate-800 hover:bg-emerald-800 text-emerald-300 flex-shrink-0" title="Edit item"><i class="fa-solid fa-pencil"></i></button>`;
+                c.appendChild(d);
+            });
+            document.getElementById('items-count').innerText = items.length + ' item' + (items.length !== 1 ? 's' : '') + ' shared by you';
+        }
+
+        function getIcon(t){if(t==='login')return'user-lock';if(t==='card')return'credit-card';if(t==='secure_note')return'sticky-note';if(t==='ssh_key')return'terminal';if(t==='totp')return'shield-halved';return'key';}
+        function filterItems(){
+            const t=document.getElementById('search-input').value.toLowerCase();
+            if(activeTab==='my'){
+                renderItems(allItems.filter(i=>i.name.toLowerCase().includes(t)));
+            } else if(activeTab==='shared-by-me'){
+                renderSharedByMeItems(sharedByMeItems.filter(i=>{
+                    const nameMatch = (i.item_name || '').toLowerCase().includes(t);
+                    const recipMatch = (i.recipients || []).some(function(r){
+                        return ((r.display_name || '') + ' ' + (r.username || '')).toLowerCase().includes(t);
+                    });
+                    return nameMatch || recipMatch;
+                }));
+            } else {
+                renderSharedItems(sharedItems.filter(i=>i.item_name.toLowerCase().includes(t)));
+            }
+        }
+
+        // ---- View Item ----
+        async function viewItem(id){
+            currentViewItemId = id;
+            const r=await fetch(`/items/${id}`,{headers:{'Authorization':'Bearer '+currentToken}});
+            if(!r.ok){const e=await r.json(); showToast(e.detail||'Failed to load item',true); return;}
+            showDecryptedModal(await r.json());
+        }
+
+        function showDecryptedModal(data){
+            currentViewIsShared = data.permission && data.permission !== 'owner';
+            const m=document.getElementById('view-modal');
+            document.getElementById('view-item-name').innerText=data.name;
+            document.getElementById('view-item-type').innerText=data.type + (currentViewIsShared ? ' ('+data.permission+')' : '');
+
+            // Shared by badge
+            const badge=document.getElementById('shared-by-badge');
+            if(currentViewIsShared && data.shared_by_user_id){
+                badge.classList.remove('hidden');
+                document.getElementById('shared-by-name').innerText=data.shared_by_display_name;
+                document.getElementById('shared-permission-label').innerText=data.permission||'view';
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            // Show/hide share button (owner only)
+            document.getElementById('share-item-btn').classList.toggle('hidden', currentViewIsShared);
+
+            // Load shared users list (owner only)
+            const sharedSection = document.getElementById('shared-users-section');
+            const sharedList = document.getElementById('shared-users-list');
+            if (!currentViewIsShared && currentViewItemId) {
+                sharedSection.classList.remove('hidden');
+                sharedList.innerHTML = '<div class="text-xs text-slate-500 py-1"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Loading...</div>';
+                fetch('/items/' + currentViewItemId + '/shares', {headers:{'Authorization':'Bearer '+currentToken}})
+                    .then(r => r.ok ? r.json() : [])
+                    .then(shares => {
+                        if (shares.length === 0) {
+                            sharedList.innerHTML = '<div class="text-xs text-slate-500">Not shared with anyone yet.</div>';
+                        } else {
+                            sharedList.innerHTML = '';
+                            shares.forEach(s => {
+                                const row = document.createElement('div');
+                                row.className = 'flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/50 border border-slate-700';
+                                row.innerHTML = `<div class="flex items-center gap-2 text-sm"><i class="fa-solid fa-user text-emerald-400 text-xs"></i><span>${s.username}</span><span class="text-xs text-slate-500 capitalize">(${s.permissions})</span></div>
+                                    <button onclick="revokeShare('${currentViewItemId}','${s.recipient_user_id}','${(s.username).replace(/'/g,"\\'")}')" class="text-xs px-2 py-1 rounded bg-red-900/40 hover:bg-red-800/60 text-red-300 flex items-center gap-1"><i class="fa-solid fa-xmark"></i><span>Revoke</span></button>`;
+                                sharedList.appendChild(row);
+                            });
+                        }
+                    })
+                    .catch(() => { sharedList.innerHTML = '<div class="text-xs text-red-400">Failed to load shares</div>'; });
+            } else {
+                sharedSection.classList.add('hidden');
+            }
+
+            const c=document.getElementById('decrypted-content'); c.innerHTML='';
+            const s=data.data||{};
+            if(data.type==='totp'&&(s.totp_secret||s.password)){
+                const d=document.createElement('div');
+                d.className='kingdom-card p-6 rounded-xl border border-emerald-600 text-center';
+                d.innerHTML=`<div class="text-sm text-emerald-400 mb-1">CURRENT CODE</div><div id="totp-code" class="totp-code text-emerald-400 tracking-[0.5rem]">------</div><div class="mt-4"><div class="totp-countdown mx-auto max-w-[200px]"><div id="totp-countdown-bar" class="totp-countdown-bar" style="width:100%"></div></div><div class="flex justify-between items-center mt-1 text-xs text-emerald-400"><span>updates in <span id="totp-seconds">30</span>s</span><button onclick="copyTOTPCode()" class="flex items-center gap-1 text-emerald-300 hover:text-white"><i class="fa-solid fa-copy"></i><span class="text-xs">Copy</span></button></div></div>`;
+                c.appendChild(d);
+                var totpSecret=s.totp_secret||s.password;
+                window.currentTOTP=totpSecret;
+                if(totpInterval)clearInterval(totpInterval);
+                function r(){const cd=generateTOTP(totpSecret); document.getElementById('totp-code').innerText=cd; const e=Math.round(Date.now()/1000); const sec=30-(e%30); document.getElementById('totp-countdown-bar').style.width=(sec/30*100)+'%'; document.getElementById('totp-seconds').innerText=sec;} r(); totpInterval=setInterval(r,1000);
+            } else {
+                if(data.type==='login'){if(s.username)addField(c,'Username',s.username);if(s.password)addField(c,'Password',s.password,true);if(s.url)addField(c,'URL',s.url);if(s.notes)addField(c,'Notes',s.notes);}
+                else if(data.type==='card'){if(s.card_number)addField(c,'Card Number',s.card_number);if(s.card_expiry)addField(c,'Expiry',s.card_expiry);if(s.card_cvv)addField(c,'CVV',s.card_cvv,true);if(s.notes)addField(c,'Notes',s.notes);}
+                else {Object.entries(s).forEach(([k,v])=>{if(v)addField(c,k,v);});}
+            }
+            m.classList.remove('hidden');
+        }
+
+        function addField(c,l,v,sec=false){const d=document.createElement('div'); d.className='kingdom-card p-4 rounded-xl border border-slate-600'; const safeV=v.replace(/'/g,"\\'"); d.innerHTML=`<div class="text-xs text-slate-400 mb-1">${l}</div><div class="${sec?'secret ':''}text-emerald-300 break-all flex items-center justify-between"><span>${v}</span><span class="show-password-btn text-slate-400 hover:text-white ml-2" onclick="copyToClipboard('${safeV}')" title="Copy ${l}"><i class="fa-solid fa-copy"></i></span></div>`; c.appendChild(d); }
+        function copyToClipboard(t){try{var ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.left='-9999px'; ta.style.top='-9999px'; ta.style.opacity='0'; document.body.appendChild(ta); ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); showToast('Copied!',false);}catch(e){document.body.removeChild(ta); if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>showToast('Copied!',false)).catch(()=>showToast('Failed to copy',true));}else showToast('Failed to copy',true);}}
+        function hideViewModal(){if(totpInterval)clearInterval(totpInterval); document.getElementById('view-modal').classList.add('hidden'); currentViewItemId=null; }
+        function copyTOTPCode(){const e=document.getElementById('totp-code'); if(e){const t=e.innerText.trim(); try{var ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.left='-9999px'; ta.style.top='-9999px'; ta.style.opacity='0'; document.body.appendChild(ta); ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); const o=e.innerText; e.innerText='Copied!'; setTimeout(()=>e.innerText=o,1200);}catch(er){document.body.removeChild(ta); if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>{const o=e.innerText; e.innerText='Copied!'; setTimeout(()=>e.innerText=o,1200);}).catch(()=>showToast('Failed to copy',true));}else showToast('Failed to copy',true);}}}
+
+        // ---- Create Item ----
+        function updateCreateFields(){const t=document.getElementById('item-type').value, c=document.getElementById('create-dynamic-fields'); c.innerHTML=''; if(t==='login'){c.innerHTML=`<div class="grid grid-cols-2 gap-4"><div><label class="text-xs text-slate-400">Username</label><input id="item-username" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div><div><label class="text-xs text-slate-400">Password</label><input id="item-password" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div></div><div class="mt-3"><label class="text-xs text-slate-400">URL</label><input id="item-url" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div>`;}else if(t==='secure_note'){c.innerHTML=`<div><label class="text-xs text-slate-400">Notes</label><textarea id="item-notes" rows="4" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></textarea></div>`;}else if(t==='card'){c.innerHTML=`<div><label class="text-xs text-slate-400">Card Number</label><input id="item-card-number" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div><div class="grid grid-cols-2 gap-4 mt-3"><div><label class="text-xs text-slate-400">Expiry</label><input id="item-card-expiry" type="text" placeholder="MM/YYYY" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div><div><label class="text-xs text-slate-400">CVV</label><input id="item-card-cvv" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></div></div>`;}else if(t==='ssh_key'){c.innerHTML=`<div><label class="text-xs text-slate-400">Private Key</label><textarea id="item-ssh-private" rows="3" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></textarea></div><div class="mt-3"><label class="text-xs text-slate-400">Public Key</label><textarea id="item-ssh-public" rows="2" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2"></textarea></div>`;}else if(t==='totp'){c.innerHTML=`<div><label class="text-xs text-slate-400">TOTP Secret Key</label><input id="item-totp-secret" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 secret"></input><p class="text-xs text-slate-400 mt-1">Enter the base32 secret key (e.g. JBSWY3DPEHPK3PXP)</p></div>`;}}
+
+        function showCreateModal(){document.getElementById('create-modal').classList.remove('hidden'); updateCreateFields();}
+        function hideCreateModal(){document.getElementById('create-modal').classList.add('hidden');}
+        async function createItem(){const t=document.getElementById('item-type').value, p={type:t,name:document.getElementById('item-name').value}; if(!currentMasterPw)return showToast('Not logged in',true); if(t==='login'){p.username=document.getElementById('item-username')?.value||null; p.password=document.getElementById('item-password')?.value||null; p.url=document.getElementById('item-url')?.value||null;}else if(t==='secure_note'){p.notes=document.getElementById('item-notes')?.value||null;}else if(t==='card'){p.card_number=document.getElementById('item-card-number')?.value||null; p.card_expiry=document.getElementById('item-card-expiry')?.value||null; p.card_cvv=document.getElementById('item-card-cvv')?.value||null;}else if(t==='ssh_key'){p.ssh_private_key=document.getElementById('item-ssh-private')?.value||null; p.ssh_public_key=document.getElementById('item-ssh-public')?.value||null;}else if(t==='totp'){p.totp_secret=document.getElementById('item-totp-secret')?.value||null;} const r=await fetch(`/items/?master_password=${encodeURIComponent(currentMasterPw)}`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentToken},body:JSON.stringify(p)}); if(r.ok){hideCreateModal(); loadItems(); showToast('Item created',false);}else{const e=await r.json(); showToast(e.detail||'Failed to create item',true);}}
+
+
+        // ---- Edit Item ----
+        let currentEditItemId = null;
+        let currentEditItemType = null;
+        let currentEditItemData = null;
+
+        async function editItem(id) {
+            currentEditItemId = id;
+            const r = await fetch(`/items/${id}`, {headers:{'Authorization':'Bearer '+currentToken}});
+            if (!r.ok) { 
+                const e=await r.json(); 
+                showToast(e.detail||'Failed to load item',true); 
+                return; 
+            }
+            const data = await r.json();
+            currentEditItemType = data.type;
+            currentEditItemData = data.data || {};
+            
+            document.getElementById('edit-item-name').value = data.name || '';
+            document.getElementById('edit-item-notes').value = data.notes || '';
+            
+            buildEditFields(data.type, currentEditItemData);
+            document.getElementById('edit-modal').classList.remove('hidden');
+        }
+
+        function buildEditFields(type, data) {
+            const container = document.getElementById('edit-dynamic-fields');
+            container.innerHTML = '';
+            
+            if (type === 'login') {
+                container.innerHTML = `
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs text-slate-400">Username</label>
+                            <input id="edit-username" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" value="${data.username || ''}">
+                        </div>
+                        <div>
+                            <label class="text-xs text-slate-400">Password</label>
+                            <input id="edit-password" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" value="${data.password || ''}">
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <label class="text-xs text-slate-400">URL</label>
+                        <input id="edit-url" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" value="${data.url || ''}">
+                    </div>`;
+            } else if (type === 'secure_note') {
+                container.innerHTML = `
+                    <div>
+                        <label class="text-xs text-slate-400">Content</label>
+                        <textarea id="edit-notes-content" rows="4" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2">${data.notes || ''}</textarea>
+                    </div>`;
+            } else if (type === 'card') {
+                container.innerHTML = `
+                    <div>
+                        <label class="text-xs text-slate-400">Card Number</label>
+                        <input id="edit-card-number" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" value="${data.card_number || ''}">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4 mt-3">
+                        <div>
+                            <label class="text-xs text-slate-400">Expiry</label>
+                            <input id="edit-card-expiry" type="text" placeholder="MM/YYYY" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" value="${data.card_expiry || ''}">
+                        </div>
+                        <div>
+                            <label class="text-xs text-slate-400">CVV</label>
+                            <input id="edit-card-cvv" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2" value="${data.card_cvv || ''}">
+                        </div>
+                    </div>`;
+            } else if (type === 'ssh_key') {
+                container.innerHTML = `
+                    <div>
+                        <label class="text-xs text-slate-400">Private Key</label>
+                        <textarea id="edit-ssh-private" rows="3" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2">${data.ssh_private_key || ''}</textarea>
+                    </div>
+                    <div class="mt-3">
+                        <label class="text-xs text-slate-400">Public Key</label>
+                        <textarea id="edit-ssh-public" rows="2" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2">${data.ssh_public_key || ''}</textarea>
+                    </div>`;
+            } else if (type === 'totp') {
+                container.innerHTML = `
+                    <div>
+                        <label class="text-xs text-slate-400">TOTP Secret</label>
+                        <input id="edit-totp-secret" type="text" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 font-mono" value="${data.totp_secret || data.password || ''}">
+                    </div>`;
+            }
+        }
+
+        function hideEditModal() {
+            document.getElementById('edit-modal').classList.add('hidden');
+            currentEditItemId = null;
+            currentEditItemType = null;
+            currentEditItemData = null;
+        }
+
+        async function saveEditedItem() {
+            if (!currentEditItemId || !currentEditItemType) return;
+
+            const name = document.getElementById('edit-item-name').value.trim();
+            const notes = document.getElementById('edit-item-notes').value.trim();
+
+            if (!name) {
+                showToast('Item name is required', true);
+                return;
+            }
+
+            const payload = { name, notes, type: currentEditItemType };
+
+            // Collect type-specific fields
+            if (currentEditItemType === 'login') {
+                const u = document.getElementById('edit-username')?.value;
+                const p = document.getElementById('edit-password')?.value;
+                const url = document.getElementById('edit-url')?.value;
+                if (u !== undefined) payload.username = u;
+                if (p !== undefined) payload.password = p;
+                if (url !== undefined) payload.url = url;
+            } else if (currentEditItemType === 'secure_note') {
+                const content = document.getElementById('edit-notes-content')?.value;
+                if (content !== undefined) payload.notes = content;
+            } else if (currentEditItemType === 'card') {
+                const cn = document.getElementById('edit-card-number')?.value;
+                const exp = document.getElementById('edit-card-expiry')?.value;
+                const cvv = document.getElementById('edit-card-cvv')?.value;
+                if (cn !== undefined) payload.card_number = cn;
+                if (exp !== undefined) payload.card_expiry = exp;
+                if (cvv !== undefined) payload.card_cvv = cvv;
+            } else if (currentEditItemType === 'ssh_key') {
+                const priv = document.getElementById('edit-ssh-private')?.value;
+                const pub = document.getElementById('edit-ssh-public')?.value;
+                if (priv !== undefined) payload.ssh_private_key = priv;
+                if (pub !== undefined) payload.ssh_public_key = pub;
+            } else if (currentEditItemType === 'totp') {
+                const secret = document.getElementById('edit-totp-secret')?.value;
+                if (secret !== undefined) payload.totp_secret = secret;
+            }
+
+            const r = await fetch(`/items/${currentEditItemId}?master_password=${encodeURIComponent(currentMasterPw)}`, {
+                method: 'PUT',
+                headers: {'Content-Type':'application/json', 'Authorization':'Bearer '+currentToken},
+                body: JSON.stringify(payload)
+            });
+
+            if (r.ok) {
+                hideEditModal();
+                loadItems();
+                showToast('Item updated successfully', false);
+            } else {
+                const e = await r.json();
+                showToast(e.detail || 'Failed to update item', true);
+            }
+        }
+
+                // ---- Share Modal ----
+        async function showShareModal() {
+            if (!currentViewItemId) return showToast('No item selected', true);
+            // Close the view modal first so share modal isn't behind it
+            if(totpInterval)clearInterval(totpInterval);
+            document.getElementById('view-modal').classList.add('hidden');
+
+            const modal = document.getElementById('share-modal');
+            const select = document.getElementById('share-recipient');
+            const list = document.getElementById('shared-with-list');
+
+            // Build user picker (exclude self)
+            select.innerHTML = '<option value="">Select a user...</option>';
+            if (window._shareUsers) {
+                window._shareUsers.forEach(u => {
+                    if (u.username !== currentUser) {
+                        select.innerHTML += `<option value="${u.username}">${u.username}</option>`;
+                    }
+                });
+            }
+
+            // Show current shares
+            try {
+                const r = await fetch(`/items/${currentViewItemId}/shares`, {headers:{'Authorization':'Bearer '+currentToken}});
+                if (r.ok) {
+                    const shares = await r.json();
+                    if (shares.length) {
+                        list.innerHTML = '<div class="text-xs text-emerald-400 mb-1">Currently shared with:</div>';
+                        shares.forEach(s => {
+                            list.innerHTML += `<div class="flex items-center justify-between text-xs py-1"><span><i class="fa-solid fa-user mr-1"></i>${s.username}</span><span class="text-slate-500 capitalize">${s.permissions}</span></div>`;
+                        });
+                    } else {
+                        list.innerHTML = '<div class="text-xs text-slate-500">Not shared with anyone yet.</div>';
+                    }
+                }
+            } catch(e) {
+                list.innerHTML = '';
+            }
+
+            modal.classList.remove('hidden');
+        }
+
+        function hideShareModal() {
+            document.getElementById('share-modal').classList.add('hidden');
+        }
+
+        async function confirmShare() {
+            const recipient = document.getElementById('share-recipient').value;
+            const permissions = document.getElementById('share-permissions').value;
+            if (!recipient) return showToast('Select a user to share with', true);
+            if (!currentViewItemId) return showToast('No item selected — please re-open the item', true);
+
+            const r = await fetch(`/items/${currentViewItemId}/share`, {
+                method: 'POST',
+                headers: {'Content-Type':'application/json','Authorization':'Bearer '+currentToken},
+                body: JSON.stringify({recipient_username: recipient, permissions: permissions})
+            });
+            const j = await r.json();
+            if (r.ok) {
+                showToast('Item shared with ' + recipient, false);
+                hideShareModal();
+                loadItems();
+                loadSharedItems();
+                loadSharedByMeItems();
+                // If view modal is still open, refresh its shared-users list
+                if (currentViewItemId && !document.getElementById('view-modal').classList.contains('hidden')) {
+                    viewItem(currentViewItemId);
+                }
+            } else {
+                showToast('Share failed: ' + (j.detail || 'Error'), true);
+            }
+        }
+
+        function showRevokeModal(itemId, userId, userName) {
+            document.getElementById('revoke-modal-desc').innerText = 'Revoke access for ' + userName + '? They will no longer be able to view this item.';
+            pendingRevoke = {itemId, userId, userName};
+            document.getElementById('revoke-modal').classList.remove('hidden');
+        }
+        function hideRevokeModal() {
+            document.getElementById('revoke-modal').classList.add('hidden');
+            pendingRevoke = null;
+        }
+        async function confirmRevoke() {
+            if (!pendingRevoke) return;
+            const {itemId, userId, userName} = pendingRevoke;
+            document.getElementById('revoke-modal').classList.add('hidden');
+            pendingRevoke = null;
+
+            const r = await fetch('/items/' + itemId + '/share/' + userId, {
+                method: 'DELETE',
+                headers: {'Authorization':'Bearer '+currentToken}
+            });
+            const j = await r.json();
+            if (r.ok) {
+                showToast('Access revoked for ' + userName, false);
+                // Refresh the view modal's shared users list
+                const sharedList = document.getElementById('shared-users-list');
+                const sharesRes = await fetch('/items/' + itemId + '/shares', {headers:{'Authorization':'Bearer '+currentToken}});
+                if (sharesRes.ok) {
+                    const shares = await sharesRes.json();
+                    if (shares.length === 0) {
+                        sharedList.innerHTML = '<div class="text-xs text-slate-500">Not shared with anyone yet.</div>';
+                    } else {
+                        sharedList.innerHTML = '';
+                        shares.forEach(s => {
+                            const row = document.createElement('div');
+                            row.className = 'flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/50 border border-slate-700';
+                            row.innerHTML = `<div class="flex items-center gap-2 text-sm"><i class="fa-solid fa-user text-emerald-400 text-xs"></i><span>${s.username}</span><span class="text-xs text-slate-500 capitalize">(${s.permissions})</span></div>
+                                <button onclick="revokeShare('${itemId}','${s.recipient_user_id}','${(s.username).replace(/'/g,"\\'")}')" class="text-xs px-2 py-1 rounded bg-red-900/40 hover:bg-red-800/60 text-red-300 flex items-center gap-1"><i class="fa-solid fa-xmark"></i><span>Revoke</span></button>`;
+                            sharedList.appendChild(row);
+                        });
+                    }
+                }
+                loadSharedItems();
+                loadSharedByMeItems();
+            } else {
+                showToast('Revoke failed: ' + (j.detail || 'Error'), true);
+            }
+        }
+        function revokeShare(itemId, userId, userName) {
+            showRevokeModal(itemId, userId, userName);
+        }
+
+        // ---- Change Password & Hint ----
+        function showChangePasswordModal(){
+            document.getElementById('change-password-modal').classList.remove('hidden');
+            ['cp-current','cp-new','cp-confirm'].forEach(function(id){
+                const inp=document.getElementById(id);
+                inp.type='password';
+                const btn=inp.nextElementSibling;
+                if(btn) btn.innerHTML='<i class=\"fa-solid fa-eye-slash\"></i>';
+                inp.value='';
+            });
+        }
+        function hideChangePasswordModal(){document.getElementById('change-password-modal').classList.add('hidden');}
+        async function confirmChangePassword(){
+            const cur=document.getElementById('cp-current').value, nw=document.getElementById('cp-new').value, cf=document.getElementById('cp-confirm').value;
+            if(!cur||!nw)return showToast('Fill in all fields',true);
+            if(nw!==cf)return showToast('New passwords do not match',true);
+            if(nw.length<8)return showToast('New password must be at least 8 characters',true);
+            hideChangePasswordModal();
+            try {
+                const r=await fetch('/auth/change-password',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentToken},body:JSON.stringify({current_password:cur,new_password:nw})});
+                let j;
+                try{j=await r.json();}catch(e){j={detail:'Server returned '+r.status};}
+                if(r.ok){showToast('Password changed successfully!',false); currentMasterPw=nw;}
+                else showToast(j.detail||'Failed to change password',true);
+            } catch(e){showToast('Network error — '+e.message,true);}
+        }
+        function showChangeHintModal(){
+            document.getElementById('change-hint-modal').classList.remove('hidden');
+            const inp=document.getElementById('ch-password');
+            inp.type='password';
+            const btn=inp.nextElementSibling;
+            if(btn) btn.innerHTML='<i class=\"fa-solid fa-eye-slash\"></i>';
+            inp.value='';
+            document.getElementById('ch-hint').value='';
+        }
+        function hideChangeHintModal(){document.getElementById('change-hint-modal').classList.add('hidden');}
+        async function confirmChangeHint(){
+            const pw=document.getElementById('ch-password').value, hint=document.getElementById('ch-hint').value.trim();
+            if(!pw||!hint)return showToast('Fill in both fields',true);
+            hideChangeHintModal();
+            try {
+                const r=await fetch('/auth/change-hint',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentToken},body:JSON.stringify({master_password:pw,new_hint:hint})});
+                const j=await r.json();
+                if(r.ok)showToast('Password hint updated!',false);
+                else showToast(j.detail||'Failed to change hint',true);
+            } catch(e){showToast('Network error',true);}
+        }
+
+        // ---- Delete Account ----
+        function showDeleteAccountModal(){document.getElementById('delete-account-modal').classList.remove('hidden');}
+        function hideDeleteAccountModal(){document.getElementById('delete-account-modal').classList.add('hidden');}
+        async function confirmDeleteAccount(){
+            hideDeleteAccountModal();
+            try {
+                var r = await fetch('/auth/account',{method:'DELETE',headers:{'Authorization':'Bearer '+currentToken}});
+                if(r.ok){
+                    document.getElementById('account-deleted-modal').classList.remove('hidden');
+                } else {
+                    showToast('Failed to delete account: server returned error','error');
+                }
+            } catch(e) {
+                showToast('Failed to delete account: network error','error');
+            }
+        }
+        function finalizeDelete(){
+            document.getElementById('account-deleted-modal').classList.add('hidden');
+            currentToken=null; currentUser=null; currentMasterPw=null;
+            if(totpInterval)clearInterval(totpInterval);
+            location.reload();
+        }
+
+        function logout(){
+            currentToken=null; currentUser=null; currentMasterPw=null;
+            if(totpInterval)clearInterval(totpInterval);
+            location.reload();
+        }
+
+        function init(){
+            document.getElementById('login-username').focus();
+        }
+        init();
+    </script>
+</body>
+</html>
